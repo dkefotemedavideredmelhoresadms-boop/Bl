@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O Silêncio das Estantes</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: 'Courier New', monospace; overflow: hidden; }
+        canvas { display: block; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; justify-content: space-between; align-items: center; padding: 20px; box-sizing: border-box; background: radial-gradient(circle, rgba(0,0,0,0) 0%, rgba(0,0,0,0.8) 100%); }
+        .panel { background: rgba(0, 0, 0, 0.8); border: 1px solid #444; padding: 15px; width: 220px; text-align: center; pointer-events: all; }
+        h1 { position: absolute; top: 5%; left: 50%; transform: translateX(-50%); color: #8b0000; font-size: 22px; text-align: center; width: 100%; }
+        .char-display { width: 100%; height: 200px; background: #050505; border: 1px inset #333; margin: 10px 0; position: relative; }
+        button { background: #600; color: white; border: none; padding: 10px; margin: 5px 0; cursor: pointer; width: 100%; font-weight: bold; }
+        button:hover { background: #a00; }
+        input { width: 100%; padding: 8px; margin: 10px 0; background: #111; border: 1px solid #444; color: white; box-sizing: border-box; text-align: center; }
+        .hidden { display: none !important; }
+        #joystick { position: absolute; bottom: 40px; left: 40px; width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%; display: none; }
+    </style>
+</head>
+<body>
+
+    <h1 id="game-title">O SILÊNCIO DAS ESTANTES</h1>
+
+    <div id="ui-layer">
+        <div class="panel">
+            <h3>VOCÊ</h3>
+            <div id="my-char-view" class="char-display"></div>
+            <p>ID: <b id="my-id-display">---</b></p>
+            <button onclick="mudarPersonagem(-1)"> < </button>
+            <button onclick="mudarPersonagem(1)"> > </button>
+        </div>
+
+        <div style="text-align:center;">
+            <button style="font-size: 20px; padding: 20px;" onclick="iniciarJogo()">INICIAR JOGO</button>
+            <p id="status">Selecione seu ID abaixo</p>
+        </div>
+
+        <div class="panel">
+            <h3>AMIGOS</h3>
+            <div id="friend-char-view" class="char-display"></div>
+            <input type="text" id="id-input" placeholder="ID (YU, AU, TU, PU)">
+            <button onclick="conectarAmigo()">CONVIDAR / CONECTAR</button>
+            <p style="font-size: 10px; color: #777;">IDs VÁLIDOS: YU, AU, TU, PU</p>
+        </div>
+    </div>
+
+    <div id="joystick"></div>
+
+    <script>
+        // Configurações Iniciais
+        const IDs_VALIDOS = ["YU", "AU", "TU", "PU"];
+        const CORES = { "YU": 0xff0000, "AU": 0x00ff00, "TU": 0x0000ff, "PU": 0xffff00 };
+        let meuId = "YU";
+        let jogoIniciado = false;
+
+        // --- CENA THREE.JS ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Iluminação
+        const light = new THREE.PointLight(0xffffff, 1, 15);
+        scene.add(light);
+        const ambient = new THREE.AmbientLight(0x404040, 0.5);
+        scene.add(ambient);
+
+        // Criar Personagens no Menu
+        const playerGeo = new THREE.CapsuleGeometry(0.4, 1, 4, 8);
+        const meuBoneco = new THREE.Mesh(playerGeo, new THREE.MeshPhongMaterial({ color: CORES[meuId] }));
+        meuBoneco.position.set(-2, 0, 0);
+        scene.add(meuBoneco);
+
+        const amigoBoneco = new THREE.Mesh(playerGeo, new THREE.MeshPhongMaterial({ color: 0x333333 }));
+        amigoBoneco.position.set(2, 0, 0);
+        scene.add(amigoBoneco);
+
+        // Biblioteca (Chão e Estantes)
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshPhongMaterial({ color: 0x111111 }));
+        floor.rotation.x = -Math.PI/2;
+        floor.position.y = -1;
+        scene.add(floor);
+
+        function criarEstantes() {
+            for(let i=0; i<30; i++) {
+                const estante = new THREE.Mesh(
+                    new THREE.BoxGeometry(1, 4, 3),
+                    new THREE.MeshPhongMaterial({ color: 0x221100 })
+                );
+                estante.position.set(Math.random()*40-20, 1, Math.random()*40-20);
+                scene.add(estante);
+            }
+        }
+
+        // Monstro
+        const monstro = new THREE.Mesh(
+            new THREE.BoxGeometry(1.2, 2.5, 1.2),
+            new THREE.MeshPhongMaterial({ color: 0xffffff, emissive: 0xff0000 })
+        );
+        monstro.position.set(0, 0.25, -10);
+        monstro.visible = false;
+        scene.add(monstro);
+
+        camera.position.z = 5;
+
+        // --- FUNÇÕES DE INTERFACE ---
+        function mudarPersonagem(dir) {
+            let idx = IDs_VALIDOS.indexOf(meuId);
+            idx = (idx + dir + IDs_VALIDOS.length) % IDs_VALIDOS.length;
+            meuId = IDs_VALIDOS[idx];
+            document.getElementById('my-id-display').innerText = meuId;
+            meuBoneco.material.color.setHex(CORES[meuId]);
+        }
+
+        function conectarAmigo() {
+            const idDigitado = document.getElementById('id-input').value.toUpperCase();
+            if (IDs_VALIDOS.includes(idDigitado)) {
+                amigoBoneco.material.color.setHex(CORES[idDigitado]);
+                alert("Amigo " + idDigitado + " conectado!");
+            } else {
+                alert("ID Inválido! Use YU, AU, TU ou PU");
+            }
+        }
+
+        function iniciarJogo() {
+            jogoIniciado = true;
+            document.getElementById('ui-layer').classList.add('hidden');
+            document.getElementById('game-title').classList.add('hidden');
+            document.getElementById('joystick').style.display = 'block';
+            
+            monstro.visible = true;
+            criarEstantes();
+            
+            // Posiciona a câmera para primeira pessoa
+            camera.position.set(meuBoneco.position.x, 0.8, meuBoneco.position.z);
+        }
+
+        // --- LOOP DE ANIMAÇÃO ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!jogoIniciado) {
+                // Roda os bonecos no menu
+                meuBoneco.rotation.y += 0.01;
+                amigoBoneco.rotation.y += 0.01;
+            } else {
+                // Lógica de perseguição do monstro básica
+                monstro.lookAt(camera.position);
+                monstro.position.lerp(camera.position, 0.005);
+                
+                // Lanterna segue a visão
+                light.position.copy(camera.position);
+                
+                // No celular, simularemos um movimento automático para frente para teste
+                camera.position.z -= 0.02; 
+                
+                if (monstro.position.distanceTo(camera.position) < 1.5) {
+                    alert("O MONSTRO TE PEGOU!");
+                    location.reload();
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('my-id-display').innerText = meuId;
+        animate();
+    </script>
+</body>
+</html>
